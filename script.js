@@ -80,35 +80,113 @@
     reveals.forEach((el) => el.classList.add("visible"));
   }
 
-  // Copy email button + toast notification
+  // Toast notification + reliable clipboard helper
   const copyBtn = document.getElementById("copyEmailBtn");
+  const modalCopyBtn = document.getElementById("modalCopyBtn");
+  const emailModal = document.getElementById("emailModal");
+  const emailTriggers = Array.from(document.querySelectorAll("[data-email-trigger]"));
   const toast = document.getElementById("toast");
   let toastTimer = null;
+  let lastTrigger = null;
 
   const showToast = (message) => {
     if (!toast) return;
     toast.textContent = message;
     toast.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove("show"), 2400);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
   };
 
-  if (copyBtn) {
-    copyBtn.addEventListener("click", async () => {
-      const email = copyBtn.dataset.email || "";
+  const copyText = async (text) => {
+    if (navigator.clipboard && window.isSecureContext) {
       try {
-        await navigator.clipboard.writeText(email);
-        showToast("Email copied to clipboard");
+        await navigator.clipboard.writeText(text);
+        return true;
       } catch {
-        const area = document.createElement("textarea");
-        area.value = email;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand("copy");
-        document.body.removeChild(area);
-        showToast("Email copied to clipboard");
+        // Fall through to execCommand fallback
+      }
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      area.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(area);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const bindCopyButton = (button, idleLabel) => {
+    if (!button) return;
+    let resetTimer = null;
+    button.addEventListener("click", async () => {
+      const email = button.dataset.email || "";
+      const copied = await copyText(email);
+      const labelEl = button.querySelector("span") || button;
+      if (copied) {
+        button.classList.add("copied");
+        labelEl.textContent = "Copied!";
+        showToast(`Copied ${email}`);
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          button.classList.remove("copied");
+          labelEl.textContent = idleLabel;
+        }, 2000);
+      } else {
+        showToast(`Email: ${email}`);
+      }
+    });
+  };
+
+  bindCopyButton(copyBtn, "Copy email");
+  bindCopyButton(modalCopyBtn, "Copy");
+
+  // Email action modal so clicking any email button always works
+  const openEmailModal = (trigger) => {
+    if (!emailModal) return;
+    lastTrigger = trigger || null;
+    emailModal.hidden = false;
+    const closeBtn = emailModal.querySelector(".modal-close");
+    if (closeBtn) closeBtn.focus();
+  };
+
+  const closeEmailModal = () => {
+    if (!emailModal || emailModal.hidden) return;
+    emailModal.hidden = true;
+    if (lastTrigger) {
+      lastTrigger.focus();
+      lastTrigger = null;
+    }
+  };
+
+  emailTriggers.forEach((trigger) => {
+    trigger.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      openEmailModal(trigger);
+    });
+  });
+
+  if (emailModal) {
+    emailModal.addEventListener("click", (event) => {
+      if (event.target.closest("[data-close-modal]")) {
+        closeEmailModal();
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !emailModal.hidden) {
+        closeEmailModal();
       }
     });
   }
